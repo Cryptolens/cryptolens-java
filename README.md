@@ -168,3 +168,9 @@ if (license == null) {
     System.out.println("It will expire: " + license.Expires);
 }
 ```
+
+## Devolens License Server ML-DSA pilot
+
+On JDK 24 or later, use `io.cryptolens.methods.LicenseServerMlDsa.verify` with the response JSON, pinned public key PEM, product ID and license key. A JCA provider must support ML-DSA-44.
+
+Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
