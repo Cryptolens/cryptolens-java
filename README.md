@@ -174,3 +174,28 @@ if (license == null) {
 On JDK 24 or later, use `io.cryptolens.methods.LicenseServerMlDsa.verify` with the response JSON, pinned public key PEM, product ID and license key. A JCA provider must support ML-DSA-44.
 
 Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
+
+## Hosted ML-DSA licenses
+
+Use `LicenseServerMlDsa.activateHosted(token, publisherKeyPem, productId, licenseKey, machineCode)` and `LicenseServerMlDsa.getHostedKey(token, publisherKeyPem, productId, licenseKey)`.
+
+These methods send `LicenseFormat=MLDsaV1` to `https://api.cryptolens.io` and verify the response using your trusted publisher public key before returning claims. Use GetKey to retrieve license state without activating a device. Your application still applies its license policy to the verified claims.
+
+### Verifying ML-DSA activation files
+
+Call `LicenseServerMlDsa.verifyActivationFile` with the downloaded `.skm` path, the trusted publisher public key in SubjectPublicKeyInfo PEM, the expected product ID, and the expected license key. The file loader accepts files up to 8 MiB and returns the verified license claims.
+
+For a response signed by a local License Server, use `LicenseServerMlDsa.verify` with the trusted License Server response public key. If the server forwards a hosted response, verify it with the trusted publisher public key. Apply the application's expiry, machine, and lease rules to the authenticated claims.
+
+## ML-DSA delegated login
+
+Use `DelegatedMlDsa.begin(parentToken, machineCode, appName, expires, provider)` with an ML-DSA-44 Bouncy Castle provider that supports `ContextParameterSpec`. An overload accepts the raw public key and a signer callback for another provider. Open `approvalUrl` in the user's browser. `complete()` returns `null` while approval is pending. Use `DelegatedMlDsa.getLicenses(token, publisherPem, machineCode)` with an ML-DSA-capable JCA verification provider. Register Bouncy Castle for verification if your JDK has no ML-DSA provider.
+
+Use a parent token authorized for delegated login. The approval opens in the user's browser, and only the requested GetLicenseKeys scope is included. The verified collection covers the license claims, authorized machines, and signing time. Existing RSA licensing calls keep their current behavior.
+
+
+## ML-KEM offline usage uploads
+
+Run on JDK 24 or newer. Call `OfflineUsageMlKem.createUpload(publicKeyPem, productId, licenseKey, batchId, entries)` with a `UUID` and a list of `OfflineUsageMlKem.Entry` values. Submit the returned object with `OfflineUsageMlKem.uploadValues(token, upload)`.
+
+Copy the offline usage encryption public key from the Devolens Security page. Use a new nonzero UUID for each batch of 1 to 1000 counter updates and keep the prepared upload for retries. Each entry contains a data object ID and a signed increment. Uploads go to the hosted API over HTTPS and require a token with the applicable increment or decrement scope. Check the API result and retain the batch until Devolens confirms success.
