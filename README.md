@@ -187,13 +187,6 @@ Call `LicenseServerMlDsa.verifyActivationFile` with the downloaded `.skm` path, 
 
 For a response signed by a local License Server, use `LicenseServerMlDsa.verify` with the trusted License Server response public key. If the server forwards a hosted response, verify it with the trusted publisher public key. Apply the application's expiry, machine, and lease rules to the authenticated claims.
 
-## ML-DSA delegated login
-
-Use `DelegatedMlDsa.begin(parentToken, machineCode, appName, expires, provider)` with an ML-DSA-44 Bouncy Castle provider that supports `ContextParameterSpec`. An overload accepts the raw public key and a signer callback for another provider. Open `approvalUrl` in the user's browser. `complete()` returns `null` while approval is pending. Use `DelegatedMlDsa.getLicenses(token, publisherPem, machineCode)` with an ML-DSA-capable JCA verification provider. Register Bouncy Castle for verification if your JDK has no ML-DSA provider.
-
-Use a parent token authorized for delegated login. The approval opens in the user's browser, and only the requested GetLicenseKeys scope is included. The verified collection covers the license claims, authorized machines, and signing time. Existing RSA licensing calls keep their current behavior.
-
-
 ## ML-KEM offline usage uploads
 
 Run on JDK 24 or newer. Call `OfflineUsageMlKem.createUpload(publicKeyPem, productId, licenseKey, batchId, entries)` with a `UUID` and a list of `OfflineUsageMlKem.Entry` values. Submit the returned object with `OfflineUsageMlKem.uploadValues(token, upload)`.
