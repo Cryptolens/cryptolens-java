@@ -84,10 +84,13 @@ public final class LicenseServerMlDsa {
         String pem = trustedPublicKeyPem.trim();
         String start = "-----BEGIN PUBLIC KEY-----";
         String end = "-----END PUBLIC KEY-----";
-        if (!pem.startsWith(start) || !pem.endsWith(end)) {
-            throw new SignatureException("A trusted ML-DSA-44 public key is required.");
+        if (pem.startsWith(start)) {
+            if (!pem.endsWith(end)) {
+                throw new SignatureException("Invalid public key PEM.");
+            }
+            pem = pem.substring(start.length(), pem.length() - end.length()).replaceAll("\\s", "");
         }
-        byte[] spki = base64.decode(pem.substring(start.length(), pem.length() - end.length()).replaceAll("\\s", ""));
+        byte[] spki = base64.decode(pem);
         PublicKey key = KeyFactory.getInstance(ALGORITHM).generatePublic(new X509EncodedKeySpec(spki));
         Signature verifier = Signature.getInstance(ALGORITHM);
         verifier.initVerify(key);
