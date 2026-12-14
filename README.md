@@ -191,7 +191,7 @@ and machine limit when using the legacy `LicenseKey` model.
 
 The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
 
-The example reads the public key from an environment string. Set the token, license key, machine code and product ID for your application. For on-premises licensing, set `serverUrl` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
+Replace the example strings with your trusted public key, access token, and license key. Set the machine code and product ID for your application. For on-premises licensing, set `serverUrl` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
 
 The existing `Key` methods and `LicenseKey.LoadFromString` select the algorithm from the trusted key. Use RSA XML for RSA or the PEM or one-line public key for ML-DSA-44. Check the returned license for `null`. The offline loader verifies the signature. Compare the loaded product ID and license key to the expected values.
 
@@ -205,9 +205,9 @@ import io.cryptolens.models.LicenseKey;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-String publicKey = System.getenv("DEVOLENS_PUBLIC_KEY");
-String token = System.getenv("DEVOLENS_TOKEN");
-String key = System.getenv("DEVOLENS_LICENSE_KEY");
+String publicKey = "YOUR_ONE_LINE_ML_DSA_44_PUBLIC_KEY";
+String token = "YOUR_ACTIVATE_AND_GET_KEY_ACCESS_TOKEN";
+String key = "YOUR_LICENSE_KEY";
 int productId = 1234;
 
 LicenseKey activated = Key.Activate(
