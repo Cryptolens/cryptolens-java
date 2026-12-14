@@ -71,6 +71,18 @@ public final class LicenseServerMlDsa {
         return claims;
     }
 
+    /** Verifies the pinned signature and returns the claims from a saved license response. */
+    public static JsonObject verifySavedLicense(String responseJson, String trustedPublicKey)
+            throws GeneralSecurityException, java.nio.charset.CharacterCodingException {
+        JsonObject claims = verifyEnvelope(responseJson, trustedPublicKey, LICENSE_FORMAT).getAsJsonObject("license");
+        if (claims == null || !claims.get("ProductId").getAsJsonPrimitive().isNumber()
+                || !claims.get("Key").getAsJsonPrimitive().isString()) {
+            throw new SignatureException("The signed license claims are invalid.");
+        }
+        claims.get("ProductId").getAsBigDecimal().intValueExact();
+        return claims;
+    }
+
     static JsonObject verifyEnvelope(String responseJson, String trustedPublicKeyPem, String expectedFormat)
             throws GeneralSecurityException, java.nio.charset.CharacterCodingException {
         JsonObject response = JsonParser.parseString(responseJson).getAsJsonObject();
@@ -81,17 +93,7 @@ public final class LicenseServerMlDsa {
         Base64.Decoder base64 = Base64.getDecoder();
         byte[] payload = base64.decode(response.get("signedPayload").getAsString());
         byte[] signature = base64.decode(response.get("signature").getAsString());
-        String pem = trustedPublicKeyPem.trim();
-        String start = "-----BEGIN PUBLIC KEY-----";
-        String end = "-----END PUBLIC KEY-----";
-        if (pem.startsWith(start)) {
-            if (!pem.endsWith(end)) {
-                throw new SignatureException("Invalid public key PEM.");
-            }
-            pem = pem.substring(start.length(), pem.length() - end.length()).replaceAll("\\s", "");
-        }
-        byte[] spki = base64.decode(pem);
-        PublicKey key = KeyFactory.getInstance(ALGORITHM).generatePublic(new X509EncodedKeySpec(spki));
+        PublicKey key = readPublicKey(trustedPublicKeyPem);
         Signature verifier = Signature.getInstance(ALGORITHM);
         verifier.initVerify(key);
         verifier.update(payload);
@@ -108,6 +110,21 @@ public final class LicenseServerMlDsa {
             throw new SignatureException("The signed ML-DSA format or key identifier is invalid.");
         }
         return signed;
+    }
+
+    static PublicKey readPublicKey(String trustedPublicKeyPem) throws GeneralSecurityException {
+        Base64.Decoder base64 = Base64.getDecoder();
+        String pem = trustedPublicKeyPem.trim();
+        String start = "-----BEGIN PUBLIC KEY-----";
+        String end = "-----END PUBLIC KEY-----";
+        if (pem.startsWith(start)) {
+            if (!pem.endsWith(end)) {
+                throw new SignatureException("Invalid public key PEM.");
+            }
+            pem = pem.substring(start.length(), pem.length() - end.length()).replaceAll("\\s", "");
+        }
+        byte[] spki = base64.decode(pem);
+        return KeyFactory.getInstance(ALGORITHM).generatePublic(new X509EncodedKeySpec(spki));
     }
 
     /**

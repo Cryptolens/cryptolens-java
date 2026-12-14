@@ -76,6 +76,11 @@ public class Key {
         extraParams.put("token", token);
         extraParams.put("ModelVersion", "3");
 
+        boolean mlDsa = RSAPubKey != null && !RSAPubKey.trim().startsWith("<");
+        if (mlDsa) {
+            if (!prepareMlDsaRequest(RSAPubKey, extraParams, error)) return null;
+        }
+
         ActivateResult result = HelperMethods.SendRequestToWebAPI("key/activate", model, extraParams, ActivateResult.class, error);
 
         if (result == null || result.result == 1) {
@@ -92,7 +97,15 @@ public class Key {
             return null;
         }
 
-        return LicenseKey.LoadFromString(RSAPubKey, result.RawResponse);
+        LicenseKey license = LicenseKey.LoadFromString(RSAPubKey, result.RawResponse);
+        if (mlDsa && (license == null || license.ProductId != model.ProductId || !model.Key.equals(license.Key))) {
+            if (error != null) {
+                error.message = "The signed license is invalid or does not match the request.";
+                error.errorType = ErrorType.WebAPIError;
+            }
+            return null;
+        }
+        return license;
     }
 
     /**
@@ -149,6 +162,11 @@ public class Key {
         extraParams.put("token", token);
         extraParams.put("ModelVersion", "3");
 
+        boolean mlDsa = RSAPubKey != null && !RSAPubKey.trim().startsWith("<");
+        if (mlDsa) {
+            if (!prepareMlDsaRequest(RSAPubKey, extraParams, error)) return null;
+        }
+
         ActivateResult result = HelperMethods.SendRequestToWebAPI("key/getkey", model, extraParams, ActivateResult.class, error);
 
         if (result == null || result.result == 1) {
@@ -165,7 +183,29 @@ public class Key {
             return null;
         }
 
-        return LicenseKey.LoadFromString(RSAPubKey, result.RawResponse);
+        LicenseKey license = LicenseKey.LoadFromString(RSAPubKey, result.RawResponse);
+        if (mlDsa && (license == null || license.ProductId != model.ProductId || !model.Key.equals(license.Key))) {
+            if (error != null) {
+                error.message = "The signed license is invalid or does not match the request.";
+                error.errorType = ErrorType.WebAPIError;
+            }
+            return null;
+        }
+        return license;
+    }
+
+    private static boolean prepareMlDsaRequest(String publicKey, Map<String, String> parameters, APIError error) {
+        try {
+            LicenseServerMlDsa.readPublicKey(publicKey);
+            parameters.put("LicenseFormat", LicenseServerMlDsa.LICENSE_FORMAT);
+            return true;
+        } catch (Exception failure) {
+            if (error != null) {
+                error.message = "A trusted ML-DSA-44 public key is required.";
+                error.errorType = ErrorType.WebAPIError;
+            }
+            return false;
+        }
     }
 
     /**

@@ -183,20 +183,38 @@ These methods send `LicenseFormat=MLDsaV1` to `https://api.cryptolens.io` and ve
 
 ## Choose the signature algorithm in configuration
 
+Existing `Key.Activate` and `Key.GetKey` calls also accept an ML-DSA public
+key in their `RSAPubKey` argument. `LicenseKey.LoadFromString` and
+`SaveAsString` use the matching signature format. Use a provider that supports
+ML-DSA-44 and request a license projection that includes the expiry, block status,
+and machine limit when using the legacy `LicenseKey` model.
+
 The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
 
 The example reads the public key from an environment string. Set the token, license key, machine code and product ID for your application. For on-premises licensing, set `serverUrl` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
 
-```java
-import com.google.gson.JsonObject;
-import io.cryptolens.methods.ConfiguredKey;
+The existing `Key` methods and `LicenseKey.LoadFromString` select the algorithm from the trusted key. Use RSA XML for RSA or the PEM or one-line public key for ML-DSA-44. Check the returned license for `null`. The offline loader verifies the signature. Compare the loaded product ID and license key to the expected values.
 
-ConfiguredKey client = new ConfiguredKey(System.getenv("DEVOLENS_PUBLIC_KEY"),
-    ConfiguredKey.Algorithm.ML_DSA_44, "https://api.cryptolens.io");
+Call the operation you need. Activate can assign a device, GetKey reads the license, and loading a file works offline.
+
+```java
+import io.cryptolens.methods.Key;
+import io.cryptolens.models.ActivateModel;
+import io.cryptolens.models.GetKeyModel;
+import io.cryptolens.models.LicenseKey;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+String publicKey = System.getenv("DEVOLENS_PUBLIC_KEY");
 String token = System.getenv("DEVOLENS_TOKEN");
 String key = System.getenv("DEVOLENS_LICENSE_KEY");
-JsonObject claims = client.activate(token, 1234, key, machineCode);
-JsonObject current = client.getKey(token, 1234, key);
+int productId = 1234;
+
+LicenseKey activated = Key.Activate(
+    token, publicKey, new ActivateModel(productId, key, machineCode));
+LicenseKey current = Key.GetKey(token, publicKey, new GetKeyModel(productId, key));
+LicenseKey loaded = LicenseKey.LoadFromString(
+    publicKey, Files.readString(Path.of("license.skm")));
 ```
 
 ### Verifying ML-DSA activation files

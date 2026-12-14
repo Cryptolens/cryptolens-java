@@ -1,10 +1,12 @@
 package io.cryptolens.models;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import io.cryptolens.internal.ActivateResult;
 import io.cryptolens.legacy.JavaSecuritySignatureVerifier;
 import io.cryptolens.legacy.Shared;
 import io.cryptolens.methods.Helpers;
+import io.cryptolens.methods.LicenseServerMlDsa;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -76,6 +78,26 @@ public class LicenseKey {
      * @return A new license key object or null (if an error has occurred).
      */
     public static LicenseKey LoadFromString(String RSAPubKey, String licenseString, int signatureExpirationInterval) {
+        if (RSAPubKey != null && !RSAPubKey.trim().startsWith("<")) {
+            try {
+                JsonObject claims = LicenseServerMlDsa.verifySavedLicense(licenseString, RSAPubKey);
+                // The legacy model uses primitives and cannot represent missing policy fields.
+                if (!claims.get("Block").getAsJsonPrimitive().isBoolean()
+                        || !claims.get("Expires").getAsJsonPrimitive().isNumber()
+                        || !claims.get("MaxNoOfMachines").getAsJsonPrimitive().isNumber()) {
+                    return null;
+                }
+                LicenseKey license = new Gson().fromJson(claims, LicenseKey.class);
+                if (signatureExpirationInterval > 0 && (license.SignDate <= 0 ||
+                        license.SignDate + 86400L * signatureExpirationInterval < System.currentTimeMillis() / 1000L)) {
+                    return null;
+                }
+                license.RawResponse = licenseString;
+                return license;
+            } catch (Exception invalidLicense) {
+                return null;
+            }
+        }
 
         ActivateResult result = null;
         byte[] licenseKey;
