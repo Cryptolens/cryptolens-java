@@ -78,9 +78,7 @@ public class Key {
         extraParams.put("ModelVersion", "3");
 
         boolean mlDsa = RSAPubKey != null && !Shared.isRsaXmlPublicKey(RSAPubKey);
-        if (mlDsa) {
-            if (!prepareMlDsaRequest(RSAPubKey, extraParams, error)) return null;
-        }
+        if (!prepareSigningRequest(RSAPubKey, mlDsa, extraParams, error)) return null;
 
         ActivateResult result = HelperMethods.SendRequestToWebAPI("key/activate", model, extraParams, ActivateResult.class, error);
 
@@ -164,9 +162,7 @@ public class Key {
         extraParams.put("ModelVersion", "3");
 
         boolean mlDsa = RSAPubKey != null && !Shared.isRsaXmlPublicKey(RSAPubKey);
-        if (mlDsa) {
-            if (!prepareMlDsaRequest(RSAPubKey, extraParams, error)) return null;
-        }
+        if (!prepareSigningRequest(RSAPubKey, mlDsa, extraParams, error)) return null;
 
         ActivateResult result = HelperMethods.SendRequestToWebAPI("key/getkey", model, extraParams, ActivateResult.class, error);
 
@@ -195,14 +191,18 @@ public class Key {
         return license;
     }
 
-    private static boolean prepareMlDsaRequest(String publicKey, Map<String, String> parameters, APIError error) {
+    private static boolean prepareSigningRequest(String publicKey, boolean mlDsa, Map<String, String> parameters, APIError error) {
         try {
-            LicenseServerMlDsa.readPublicKey(publicKey);
-            parameters.put("LicenseFormat", LicenseServerMlDsa.LICENSE_FORMAT);
+            if (mlDsa) {
+                LicenseServerMlDsa.readPublicKey(publicKey);
+                parameters.put("LicenseFormat", LicenseServerMlDsa.LICENSE_FORMAT);
+            } else {
+                Shared.readRsaPublicKey(publicKey);
+            }
             return true;
         } catch (Exception failure) {
             if (error != null) {
-                error.message = "A trusted ML-DSA-44 public key is required.";
+                error.message = mlDsa ? "A trusted ML-DSA-44 public key is required." : "A trusted RSA XML public key is required.";
                 error.errorType = ErrorType.WebAPIError;
             }
             return false;

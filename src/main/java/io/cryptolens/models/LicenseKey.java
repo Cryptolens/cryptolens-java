@@ -3,12 +3,12 @@ package io.cryptolens.models;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import io.cryptolens.internal.ActivateResult;
-import io.cryptolens.legacy.JavaSecuritySignatureVerifier;
 import io.cryptolens.legacy.Shared;
 import io.cryptolens.methods.Helpers;
 import io.cryptolens.methods.LicenseServerMlDsa;
 
 import java.nio.charset.StandardCharsets;
+import java.security.Signature;
 import java.util.Base64;
 import java.util.List;
 
@@ -113,15 +113,11 @@ public class LicenseKey {
 
         try {
 
-            JavaSecuritySignatureVerifier signatureVerifier = new JavaSecuritySignatureVerifier();
-            int mstart = RSAPubKey.indexOf("<Modulus>");
-            int mend = RSAPubKey.indexOf("</Modulus>");
-            int estart = RSAPubKey.indexOf("<Exponent>");
-            int eend = RSAPubKey.indexOf("</Exponent>");
-            signatureVerifier.setModulusBase64(RSAPubKey.substring(mstart + 9, mend));
-            signatureVerifier.setExponentBase64(RSAPubKey.substring(estart + 10, eend));
+            Signature signatureVerifier = Signature.getInstance("SHA256withRSA");
+            signatureVerifier.initVerify(Shared.readRsaPublicKey(RSAPubKey));
+            signatureVerifier.update(licenseKey);
 
-            if (!signatureVerifier.verify(licenseKey, signature)) {
+            if (!signatureVerifier.verify(signature)) {
                 System.err.println("Signature check failed");
                 return null;
             }

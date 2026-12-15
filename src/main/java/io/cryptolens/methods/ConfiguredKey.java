@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.cryptolens.legacy.HttpsURLConnectionRequestHandler;
+import io.cryptolens.legacy.Shared;
 import io.cryptolens.models.LicenseKey;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -58,8 +59,10 @@ public final class ConfiguredKey {
         parameters.put("ProductId", Integer.toString(productId));
         parameters.put("Key", licenseKey);
         if (algorithm == Algorithm.ML_DSA_44) {
+            LicenseServerMlDsa.readPublicKey(publicKey);
             parameters.put("LicenseFormat", LicenseServerMlDsa.LICENSE_FORMAT);
         } else {
+            Shared.readRsaPublicKey(publicKey);
             parameters.put("Sign", "true");
             parameters.put("SignMethod", "1");
             parameters.put("ModelVersion", "3");

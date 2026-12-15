@@ -24,9 +24,12 @@ import java.security.Signature;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Base64;
 import java.util.Scanner;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 
 public class SigningKeyEncodingTest {
     private static final int PRODUCT_ID = 7;
@@ -79,6 +82,39 @@ public class SigningKeyEncodingTest {
             Files.deleteIfExists(file);
         }
         checkRequests(key, response, true);
+    }
+
+    @Test
+    public void rejectsInvalidKeysBeforeActivation() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            requests.incrementAndGet();
+            exchange.sendResponseHeaders(400, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+            ActivateModel activate = new ActivateModel(PRODUCT_ID, LICENSE, "device");
+            activate.LicenseServerUrl = url;
+            String invalidRsa = "<RSAKeyValue/>";
+            String invalidMlDsa = "invalid-key";
+            assertNull(Key.Activate("fixture", invalidRsa, activate));
+            assertNull(Key.Activate("fixture", invalidMlDsa, activate));
+
+            ConfiguredKey rsa = new ConfiguredKey(invalidRsa, ConfiguredKey.Algorithm.RSA, url);
+            assertThrows(java.security.GeneralSecurityException.class,
+                    () -> rsa.activate("fixture", PRODUCT_ID, LICENSE, "device"));
+            ConfiguredKey mlDsa = new ConfiguredKey(invalidMlDsa, ConfiguredKey.Algorithm.ML_DSA_44, url);
+            assertThrows(IllegalArgumentException.class,
+                    () -> mlDsa.activate("fixture", PRODUCT_ID, LICENSE, "device"));
+            assertThrows(IllegalArgumentException.class,
+                    () -> LicenseServerMlDsa.activateHosted("fixture", invalidMlDsa, PRODUCT_ID, LICENSE, "device"));
+            assertEquals(0, requests.get());
+        } finally {
+            server.stop(0);
+        }
     }
 
     private static void checkRequests(String publicKey, String response, boolean mlDsa) throws Exception {

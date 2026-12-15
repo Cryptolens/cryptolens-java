@@ -44,6 +44,7 @@ public final class LicenseServerMlDsa {
 
     private static JsonObject requestHosted(String action, String token, String trustedPublisherKeyPem,
             int productId, String licenseKey, Map<String, String> parameters) throws Exception {
+        readPublicKey(trustedPublisherKeyPem);
         parameters.put("token", token);
         parameters.put("ProductId", Integer.toString(productId));
         parameters.put("Key", licenseKey);
