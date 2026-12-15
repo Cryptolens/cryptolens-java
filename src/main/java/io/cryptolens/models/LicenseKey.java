@@ -78,7 +78,7 @@ public class LicenseKey {
      * @return A new license key object or null (if an error has occurred).
      */
     public static LicenseKey LoadFromString(String RSAPubKey, String licenseString, int signatureExpirationInterval) {
-        if (RSAPubKey != null && !RSAPubKey.trim().startsWith("<")) {
+        if (RSAPubKey != null && !Shared.isRsaXmlPublicKey(RSAPubKey)) {
             try {
                 JsonObject claims = LicenseServerMlDsa.verifySavedLicense(licenseString, RSAPubKey);
                 // The legacy model uses primitives and cannot represent missing policy fields.

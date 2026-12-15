@@ -2,6 +2,7 @@ package io.cryptolens.methods;
 
 import io.cryptolens.internal.BasicResult;
 import io.cryptolens.internal.HelperMethods;
+import io.cryptolens.legacy.Shared;
 import io.cryptolens.models.*;
 import io.cryptolens.internal.ActivateResult;
 
@@ -76,7 +77,7 @@ public class Key {
         extraParams.put("token", token);
         extraParams.put("ModelVersion", "3");
 
-        boolean mlDsa = RSAPubKey != null && !RSAPubKey.trim().startsWith("<");
+        boolean mlDsa = RSAPubKey != null && !Shared.isRsaXmlPublicKey(RSAPubKey);
         if (mlDsa) {
             if (!prepareMlDsaRequest(RSAPubKey, extraParams, error)) return null;
         }
@@ -162,7 +163,7 @@ public class Key {
         extraParams.put("token", token);
         extraParams.put("ModelVersion", "3");
 
-        boolean mlDsa = RSAPubKey != null && !RSAPubKey.trim().startsWith("<");
+        boolean mlDsa = RSAPubKey != null && !Shared.isRsaXmlPublicKey(RSAPubKey);
         if (mlDsa) {
             if (!prepareMlDsaRequest(RSAPubKey, extraParams, error)) return null;
         }
