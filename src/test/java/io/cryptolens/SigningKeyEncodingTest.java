@@ -6,7 +6,9 @@ import com.sun.net.httpserver.HttpServer;
 import io.cryptolens.methods.ConfiguredKey;
 import io.cryptolens.methods.Key;
 import io.cryptolens.methods.LicenseServerMlDsa;
+import io.cryptolens.models.APIError;
 import io.cryptolens.models.ActivateModel;
+import io.cryptolens.models.ErrorType;
 import io.cryptolens.models.GetKeyModel;
 import io.cryptolens.models.LicenseKey;
 import org.junit.Assume;
@@ -197,11 +199,21 @@ public class SigningKeyEncodingTest {
             assertLicense(retrieved);
             assertEquals(expectedLimit, activated.MaxNoOfMachines);
             assertEquals(expectedLimit, retrieved.MaxNoOfMachines);
+
+            // The server still returns a valid signature for PRODUCT_ID and the same license key.
+            activate.ProductId = PRODUCT_ID + 1;
+            getKey.ProductId = PRODUCT_ID + 1;
+            APIError activationError = new APIError();
+            APIError lookupError = new APIError();
+            assertNull(Key.Activate("fixture", publicKey, activate, activationError));
+            assertNull(Key.GetKey("fixture", publicKey, getKey, lookupError));
+            assertEquals(ErrorType.WebAPIError, activationError.errorType);
+            assertEquals(ErrorType.WebAPIError, lookupError.errorType);
+
             if (mlDsa) {
+                activate.ProductId = PRODUCT_ID;
                 activate.Key = "DIFFERENT";
-                getKey.ProductId = PRODUCT_ID + 1;
                 assertNull(Key.Activate("fixture", publicKey, activate));
-                assertNull(Key.GetKey("fixture", publicKey, getKey));
             }
 
             ConfiguredKey configured = new ConfiguredKey(publicKey,

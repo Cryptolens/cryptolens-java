@@ -39,7 +39,7 @@ public class Key {
      * @param token     The access token with 'Activate' permission.
      * @param publicKey The trusted RSA public key (XML) or ML-DSA-44 public key (one-line Base64 or PEM).
      * @param model     Method parameters.
-     * @return A LicenseKey object if success and null otherwise.
+     * @return The verified license for the requested product, or {@code null} if verification or the request fails.
      */
     public static LicenseKey Activate(String token, String publicKey, ActivateModel model) {
         return Activate(token, publicKey, model, null);
@@ -64,7 +64,7 @@ public class Key {
      * @param error     The error object whose Message field will be populated if an error has occurred. Please initialize
      *                  this parameter, i.e. define <code>APIError error = new APIError();</code> and then pass
      *                  <code>error</code> into this parameter.
-     * @return A LicenseKey object if success and null otherwise.
+     * @return The verified license for the requested product, or {@code null} if verification or the request fails.
      */
     public static LicenseKey Activate(String token, String publicKey, ActivateModel model, APIError error) {
 
@@ -97,7 +97,8 @@ public class Key {
         }
 
         LicenseKey license = LicenseKey.LoadFromString(publicKey, result.RawResponse);
-        if (mlDsa && (license == null || license.ProductId != model.ProductId || !license.Key.equalsIgnoreCase(model.Key))) {
+        if (license == null || license.ProductId != model.ProductId
+                || (mlDsa && !license.Key.equalsIgnoreCase(model.Key))) {
             if (error != null) {
                 error.message = "The signed license is invalid or does not match the request.";
                 error.errorType = ErrorType.WebAPIError;
@@ -123,7 +124,7 @@ public class Key {
      * @param token     The access token with 'GetKey' permission.
      * @param publicKey The trusted RSA public key (XML) or ML-DSA-44 public key (one-line Base64 or PEM).
      * @param model     Method parameters.
-     * @return A LicenseKey object if success and null otherwise.
+     * @return The verified license for the requested product, or {@code null} if verification or the request fails.
      */
     public static LicenseKey GetKey(String token, String publicKey, GetKeyModel model) {
         return GetKey(token, publicKey, model, null);
@@ -148,7 +149,7 @@ public class Key {
      * @param error     The error object whose Message field will be populated if an error has occurred. Please initialize
      *                  this parameter, i.e. define <code>APIError error = new APIError();</code> and then pass
      *                  <code>error</code> into this parameter.
-     * @return A LicenseKey object if success and null otherwise.
+     * @return The verified license for the requested product, or {@code null} if verification or the request fails.
      */
     public static LicenseKey GetKey(String token, String publicKey, GetKeyModel model, APIError error) {
 
@@ -181,7 +182,8 @@ public class Key {
         }
 
         LicenseKey license = LicenseKey.LoadFromString(publicKey, result.RawResponse);
-        if (mlDsa && (license == null || license.ProductId != model.ProductId || !license.Key.equalsIgnoreCase(model.Key))) {
+        if (license == null || license.ProductId != model.ProductId
+                || (mlDsa && !license.Key.equalsIgnoreCase(model.Key))) {
             if (error != null) {
                 error.message = "The signed license is invalid or does not match the request.";
                 error.errorType = ErrorType.WebAPIError;
