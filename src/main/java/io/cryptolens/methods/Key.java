@@ -2,6 +2,7 @@ package io.cryptolens.methods;
 
 import io.cryptolens.internal.BasicResult;
 import io.cryptolens.internal.HelperMethods;
+import io.cryptolens.legacy.Shared;
 import io.cryptolens.models.*;
 import io.cryptolens.internal.ActivateResult;
 
@@ -36,12 +37,12 @@ public class Key {
      * Calls the Activate method (https://app.cryptolens.io/docs/api/v3/Activate).
      *
      * @param token     The access token with 'Activate' permission.
-     * @param RSAPubKey Your RSA Public Key, which can be found at https://app.cryptolens.io/docs/api/v3/QuickStart.
+     * @param publicKey The trusted RSA public key (XML) or ML-DSA-44 public key (one-line Base64 or PEM).
      * @param model     Method parameters.
-     * @return A LicenseKey object if success and null otherwise.
+     * @return The verified license for the requested product, or {@code null} if verification or the request fails.
      */
-    public static LicenseKey Activate(String token, String RSAPubKey, ActivateModel model) {
-        return Activate(token, RSAPubKey, model, null);
+    public static LicenseKey Activate(String token, String publicKey, ActivateModel model) {
+        return Activate(token, publicKey, model, null);
     }
 
     /**
@@ -53,19 +54,19 @@ public class Key {
      * </p>
      * <code>
      * APIError error = new APIError();<br>
-     * LicenseKey license = Key.Activate(auth, RSAPubKey, new ActivateModel(3349, "ICVLD-VVSZR-ZTICT-YKGXL", Helpers.GetMachineCode()), error);<br>
+     * LicenseKey license = Key.Activate(auth, publicKey, new ActivateModel(3349, "ICVLD-VVSZR-ZTICT-YKGXL", Helpers.GetMachineCode()), error);<br>
      * System.out.println(error.message);
      * </code>
      *
      * @param token     The access token with 'Activate' permission.
-     * @param RSAPubKey Your RSA Public Key, which can be found at https://app.cryptolens.io/docs/api/v3/QuickStart.
+     * @param publicKey The trusted RSA public key (XML) or ML-DSA-44 public key (one-line Base64 or PEM).
      * @param model     Method parameters.
      * @param error     The error object whose Message field will be populated if an error has occurred. Please initialize
      *                  this parameter, i.e. define <code>APIError error = new APIError();</code> and then pass
      *                  <code>error</code> into this parameter.
-     * @return A LicenseKey object if success and null otherwise.
+     * @return The verified license for the requested product, or {@code null} if verification or the request fails.
      */
-    public static LicenseKey Activate(String token, String RSAPubKey, ActivateModel model, APIError error) {
+    public static LicenseKey Activate(String token, String publicKey, ActivateModel model, APIError error) {
 
         Map<String, String> extraParams = new HashMap<>();
 
@@ -75,6 +76,9 @@ public class Key {
         extraParams.put("SignMethod", "1");
         extraParams.put("token", token);
         extraParams.put("ModelVersion", "3");
+
+        boolean mlDsa = publicKey != null && !Shared.isRsaXmlPublicKey(publicKey);
+        if (!prepareSigningRequest(publicKey, mlDsa, extraParams, error)) return null;
 
         ActivateResult result = HelperMethods.SendRequestToWebAPI("key/activate", model, extraParams, ActivateResult.class, error);
 
@@ -92,7 +96,8 @@ public class Key {
             return null;
         }
 
-        return LicenseKey.LoadFromString(RSAPubKey, result.RawResponse);
+        return validateLicense(LicenseKey.LoadFromString(publicKey, result.RawResponse),
+                model.ProductId, model.Key, mlDsa, error);
     }
 
     /**
@@ -104,17 +109,17 @@ public class Key {
      * </p>
      * <code>
      * APIError error = new APIError();<br>
-     * LicenseKey license = Key.GetKey(auth, RSAPubKey, new GetKeyModel(3349, "ICVLD-VVSZR-ZTICT-YKGXL"), error);<br>
+     * LicenseKey license = Key.GetKey(auth, publicKey, new GetKeyModel(3349, "ICVLD-VVSZR-ZTICT-YKGXL"), error);<br>
      * System.out.println(error.message);
      * </code>
      *
      * @param token     The access token with 'GetKey' permission.
-     * @param RSAPubKey Your RSA Public Key, which can be found at https://app.cryptolens.io/docs/api/v3/QuickStart.
+     * @param publicKey The trusted RSA public key (XML) or ML-DSA-44 public key (one-line Base64 or PEM).
      * @param model     Method parameters.
-     * @return A LicenseKey object if success and null otherwise.
+     * @return The verified license for the requested product, or {@code null} if verification or the request fails.
      */
-    public static LicenseKey GetKey(String token, String RSAPubKey, GetKeyModel model) {
-        return GetKey(token, RSAPubKey, model, null);
+    public static LicenseKey GetKey(String token, String publicKey, GetKeyModel model) {
+        return GetKey(token, publicKey, model, null);
     }
 
     /**
@@ -126,19 +131,19 @@ public class Key {
      * </p>
      * <code>
      * APIError error = new APIError();<br>
-     * LicenseKey license = Key.GetKey(auth, RSAPubKey, new GetKeyModel(3349, "ICVLD-VVSZR-ZTICT-YKGXL"), error);<br>
+     * LicenseKey license = Key.GetKey(auth, publicKey, new GetKeyModel(3349, "ICVLD-VVSZR-ZTICT-YKGXL"), error);<br>
      * System.out.println(error.message);
      * </code>
      *
      * @param token     The access token with 'GetKey' permission.
-     * @param RSAPubKey Your RSA Public Key, which can be found at https://app.cryptolens.io/docs/api/v3/QuickStart.
+     * @param publicKey The trusted RSA public key (XML) or ML-DSA-44 public key (one-line Base64 or PEM).
      * @param model     Method parameters.
      * @param error     The error object whose Message field will be populated if an error has occurred. Please initialize
      *                  this parameter, i.e. define <code>APIError error = new APIError();</code> and then pass
      *                  <code>error</code> into this parameter.
-     * @return A LicenseKey object if success and null otherwise.
+     * @return The verified license for the requested product, or {@code null} if verification or the request fails.
      */
-    public static LicenseKey GetKey(String token, String RSAPubKey, GetKeyModel model, APIError error) {
+    public static LicenseKey GetKey(String token, String publicKey, GetKeyModel model, APIError error) {
 
         Map<String, String> extraParams = new HashMap<>();
 
@@ -148,6 +153,9 @@ public class Key {
         extraParams.put("SignMethod", "1");
         extraParams.put("token", token);
         extraParams.put("ModelVersion", "3");
+
+        boolean mlDsa = publicKey != null && !Shared.isRsaXmlPublicKey(publicKey);
+        if (!prepareSigningRequest(publicKey, mlDsa, extraParams, error)) return null;
 
         ActivateResult result = HelperMethods.SendRequestToWebAPI("key/getkey", model, extraParams, ActivateResult.class, error);
 
@@ -165,7 +173,41 @@ public class Key {
             return null;
         }
 
-        return LicenseKey.LoadFromString(RSAPubKey, result.RawResponse);
+        return validateLicense(LicenseKey.LoadFromString(publicKey, result.RawResponse),
+                model.ProductId, model.Key, mlDsa, error);
+    }
+
+    private static LicenseKey validateLicense(LicenseKey license, int productId, String key, boolean mlDsa,
+            APIError error) {
+        if (license != null && license.ProductId == productId) {
+            // Restricted RSA tokens can hide the key. ML-DSA always requires it.
+            if (license.Key == null ? !mlDsa : license.Key.equalsIgnoreCase(key)) {
+                return license;
+            }
+        }
+        if (error != null) {
+            error.message = "The signed license is invalid or does not match the request.";
+            error.errorType = ErrorType.WebAPIError;
+        }
+        return null;
+    }
+
+    private static boolean prepareSigningRequest(String publicKey, boolean mlDsa, Map<String, String> parameters, APIError error) {
+        try {
+            if (mlDsa) {
+                LicenseServerMlDsa.readPublicKey(publicKey);
+                parameters.put("LicenseFormat", LicenseServerMlDsa.LICENSE_FORMAT);
+            } else {
+                Shared.readRsaPublicKey(publicKey);
+            }
+            return true;
+        } catch (Exception failure) {
+            if (error != null) {
+                error.message = mlDsa ? "A trusted ML-DSA-44 public key is required." : "A trusted RSA XML public key is required.";
+                error.errorType = ErrorType.WebAPIError;
+            }
+            return false;
+        }
     }
 
     /**

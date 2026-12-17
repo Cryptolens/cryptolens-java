@@ -1,13 +1,15 @@
 package io.cryptolens.models;
 
 import com.google.gson.Gson;
-import io.cryptolens.internal.ActivateResult;
-import io.cryptolens.legacy.JavaSecuritySignatureVerifier;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.annotations.SerializedName;
+import io.cryptolens.internal.SignedLicense;
 import io.cryptolens.legacy.Shared;
 import io.cryptolens.methods.Helpers;
+import io.cryptolens.methods.LicenseServerMlDsa;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
+import java.security.GeneralSecurityException;
 import java.util.List;
 
 /**
@@ -15,6 +17,7 @@ import java.util.List;
  */
 public class LicenseKey {
     public int ProductId;
+    @SerializedName(value = "Id", alternate = {"ID"})
     public long Id;
     public String Key;
     public long Created;
@@ -34,6 +37,7 @@ public class LicenseKey {
     public Customer Customer;
     public List<ActivatedMachine> ActivatedMachines;
     public boolean TrialActivation;
+    /** For ML-DSA licenses, zero means unlimited and -1 means the access token hides the limit. */
     public int MaxNoOfMachines;
     //  private int AllowedMachines;
     public List<DataObject> DataObjects;
@@ -46,8 +50,8 @@ public class LicenseKey {
     protected String RawResponse;
 
     /**
-     * Save the current license object as a string. You can load it again using @see LoadFromString.
-     * @return A string representing this license object object.
+     * Save the current license object as a string. Load it again using {@link #LoadFromString(String, String)}.
+     * @return The original signed license response.
      */
     public String SaveAsString() {
         return RawResponse;
@@ -55,71 +59,58 @@ public class LicenseKey {
 
 
     /**
-     * Load a license string (created with @see SaveAsString) into a license object.
+     * Load a license string created with {@link #SaveAsString()}.
      * Note, signature verification will be performed under the hood.
-     * @param RSAPubKey Your RSA Public Key, which can be found <a href="https://app.cryptolens.io/docs/api/v3/QuickStart">here</a>.
+     * @param publicKey The trusted RSA public key (XML) or ML-DSA-44 public key (one-line Base64 or PEM).
      * @param licenseString The license key object stored as a string.
      * @return A license key object from the 'licenseString'.
      */
-    public static LicenseKey LoadFromString(String RSAPubKey, String licenseString) {
-        return LoadFromString(RSAPubKey, licenseString, -1);
+    public static LicenseKey LoadFromString(String publicKey, String licenseString) {
+        return LoadFromString(publicKey, licenseString, -1);
     }
 
     /**
-     * Load a license string (created with @see SaveAsString) into a license object.
+     * Load a license string created with {@link #SaveAsString()}.
      * Note, signature verification will be performed under the hood.
-     * @param RSAPubKey Your RSA Public Key, which can be found <a href="https://app.cryptolens.io/docs/api/v3/QuickStart">here</a>.
+     * @param publicKey The trusted RSA public key (XML) or ML-DSA-44 public key (one-line Base64 or PEM).
      * @param licenseString The license key object stored as a string.
      * @param signatureExpirationInterval If the license key was signed, this method
      *                                    will check so that no more than "signatureExpirationInterval"
      *                                    days have passed since the last activation.
      * @return A new license key object or null (if an error has occurred).
      */
-    public static LicenseKey LoadFromString(String RSAPubKey, String licenseString, int signatureExpirationInterval) {
-
-        ActivateResult result = null;
-        byte[] licenseKey;
-        byte[] signature;
-        try{
-            result = new Gson().fromJson(licenseString, ActivateResult.class);
-            licenseKey = Shared.defaultBase64Decoder(result.licenseKey);
-            signature = Shared.defaultBase64Decoder(result.signature);
-        } catch (Exception ex) {
-            ex.printStackTrace();
-            return null;
-        }
-
+    public static LicenseKey LoadFromString(String publicKey, String licenseString, int signatureExpirationInterval) {
+        boolean mlDsa = publicKey != null && !Shared.isRsaXmlPublicKey(publicKey);
         try {
+            JsonObject claims = mlDsa
+                    ? LicenseServerMlDsa.verifySavedLicense(licenseString, publicKey)
+                    : SignedLicense.verifyRsa(licenseString, Shared.readRsaPublicKey(publicKey), false);
+            if (mlDsa) {
+                JsonElement block = claims.get("Block");
+                JsonElement expires = claims.get("Expires");
+                if (block == null || !block.isJsonPrimitive() || !block.getAsJsonPrimitive().isBoolean()
+                        || expires == null || !expires.isJsonPrimitive() || !expires.getAsJsonPrimitive().isNumber()) {
+                    return null;
+                }
+                if (claims.has("MaxNoOfMachines") && SignedLicense.requireInt(claims.get("MaxNoOfMachines")) < 0) {
+                    return null;
+                }
+            }
 
-            JavaSecuritySignatureVerifier signatureVerifier = new JavaSecuritySignatureVerifier();
-            int mstart = RSAPubKey.indexOf("<Modulus>");
-            int mend = RSAPubKey.indexOf("</Modulus>");
-            int estart = RSAPubKey.indexOf("<Exponent>");
-            int eend = RSAPubKey.indexOf("</Exponent>");
-            signatureVerifier.setModulusBase64(RSAPubKey.substring(mstart + 9, mend));
-            signatureVerifier.setExponentBase64(RSAPubKey.substring(estart + 10, eend));
-
-            if (!signatureVerifier.verify(licenseKey, signature)) {
-                System.err.println("Signature check failed");
+            LicenseKey license = new Gson().fromJson(claims, LicenseKey.class);
+            if (mlDsa && !claims.has("MaxNoOfMachines")) {
+                // A restricted response must not default to zero (unlimited).
+                license.MaxNoOfMachines = -1;
+            }
+            if (signatureExpirationInterval > 0 && (license.SignDate <= 0 ||
+                    license.SignDate + 86400L * signatureExpirationInterval < System.currentTimeMillis() / 1000L)) {
                 return null;
             }
-        } catch(Exception ex) {ex.printStackTrace(); return null;}
-
-        String s = new String(licenseKey, StandardCharsets.UTF_8);
-        LicenseKey license = new Gson().fromJson(s, LicenseKey.class);
-        license.RawResponse = licenseString;
-
-        if(signatureExpirationInterval > 0) {
-            long unixTime = System.currentTimeMillis() / 1000L;
-
-            if(license.SignDate + 0x15180*signatureExpirationInterval < unixTime) {
-                // the license file has expired.
-                System.err.println("The license file has expired.");
-                return  null;
-            }
+            license.RawResponse = licenseString;
+            return license;
+        } catch (GeneralSecurityException | java.nio.charset.CharacterCodingException | RuntimeException invalidLicense) {
+            return null;
         }
-
-        return license;
     }
 
     /**
