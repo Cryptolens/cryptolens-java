@@ -33,7 +33,11 @@ public class Main {
         String token = "YOUR_ACCESS_TOKEN";
         int productId = 1234;
         String key = "YOUR_LICENSE_KEY";
-        String machineCode = Helpers.GetMachineCode(2);
+        String machineCode = Helpers.GetMachineCode(3);
+        if (machineCode == null || machineCode.isEmpty()) {
+            System.out.println("Could not identify this machine.");
+            return;
+        }
 
         LicenseKey license = Key.Activate(
             token, publicKey, new ActivateModel(productId, key, machineCode));
@@ -48,6 +52,8 @@ public class Main {
     }
 }
 ```
+
+For new Windows, macOS and Linux integrations, use `Helpers.GetMachineCode(3)`. Version 2 is Windows-only. For existing installations, keep the version used for activation when it is supported on that platform. Changing it can make an existing device appear to be a new one.
 
 This example assumes that you use [node-locking](https://help.cryptolens.io/licensing-models/node-locked) and check the expiration date. If you don't use node-locking, you can leave out the `Helpers.IsOnRightMachine` check. See the [key verification tutorial](https://help.cryptolens.io/examples/key-verification) for more details.
 
@@ -72,7 +78,7 @@ To accept licenses signed within the last 30 days, pass `30` as the third argume
 LicenseKey saved = LicenseKey.LoadFromString(publicKey, licenseString, 30);
 ```
 
-`LoadFromString` returns `null` if verification fails. Check that the product ID and license key match the ones you expect. Use `key.equalsIgnoreCase(saved.Key)` to compare license keys, then apply the same license checks as in the activation example.
+`LoadFromString` verifies the signature and returns `null` if verification fails. Before using a saved license, check that `saved.ProductId` matches your product and that `key.equalsIgnoreCase(saved.Key)` is true. If your RSA token hides the key, you can only match the product. Apply the same license checks as in the activation example.
 
 ### Floating licenses
 
@@ -86,6 +92,8 @@ if (license == null || license.Block || license.HasExpired()
     System.out.println("The license is not valid for this machine.");
 }
 ```
+
+Renew the floating license by calling `Key.Activate` again before the interval expires. When checking a saved license, `Helpers.IsOnRightMachine` requires a matching lease with a future `FloatingExpires` timestamp.
 
 When an access token hides the machine limit on an ML-DSA license, `MaxNoOfMachines` is `-1` (unknown). An explicit `0` means unlimited.
 

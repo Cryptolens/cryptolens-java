@@ -96,16 +96,8 @@ public class Key {
             return null;
         }
 
-        LicenseKey license = LicenseKey.LoadFromString(publicKey, result.RawResponse);
-        if (license == null || license.ProductId != model.ProductId
-                || (mlDsa && !license.Key.equalsIgnoreCase(model.Key))) {
-            if (error != null) {
-                error.message = "The signed license is invalid or does not match the request.";
-                error.errorType = ErrorType.WebAPIError;
-            }
-            return null;
-        }
-        return license;
+        return validateLicense(LicenseKey.LoadFromString(publicKey, result.RawResponse),
+                model.ProductId, model.Key, mlDsa, error);
     }
 
     /**
@@ -181,16 +173,23 @@ public class Key {
             return null;
         }
 
-        LicenseKey license = LicenseKey.LoadFromString(publicKey, result.RawResponse);
-        if (license == null || license.ProductId != model.ProductId
-                || (mlDsa && !license.Key.equalsIgnoreCase(model.Key))) {
-            if (error != null) {
-                error.message = "The signed license is invalid or does not match the request.";
-                error.errorType = ErrorType.WebAPIError;
+        return validateLicense(LicenseKey.LoadFromString(publicKey, result.RawResponse),
+                model.ProductId, model.Key, mlDsa, error);
+    }
+
+    private static LicenseKey validateLicense(LicenseKey license, int productId, String key, boolean mlDsa,
+            APIError error) {
+        if (license != null && license.ProductId == productId) {
+            // Restricted RSA tokens can hide the key. ML-DSA always requires it.
+            if (license.Key == null ? !mlDsa : license.Key.equalsIgnoreCase(key)) {
+                return license;
             }
-            return null;
         }
-        return license;
+        if (error != null) {
+            error.message = "The signed license is invalid or does not match the request.";
+            error.errorType = ErrorType.WebAPIError;
+        }
+        return null;
     }
 
     private static boolean prepareSigningRequest(String publicKey, boolean mlDsa, Map<String, String> parameters, APIError error) {

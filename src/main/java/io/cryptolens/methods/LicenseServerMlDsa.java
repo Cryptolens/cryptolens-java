@@ -1,7 +1,8 @@
 package io.cryptolens.methods;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import io.cryptolens.internal.SignedLicense;
 import io.cryptolens.legacy.HttpsURLConnectionRequestHandler;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -14,7 +15,6 @@ import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
 import java.security.PublicKey;
-import java.security.Signature;
 import java.security.SignatureException;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
@@ -61,60 +61,37 @@ public final class LicenseServerMlDsa {
      */
     public static JsonObject verify(String responseJson, String trustedPublicKeyPem, int productId, String licenseKey)
             throws GeneralSecurityException, java.nio.charset.CharacterCodingException {
-        JsonObject signed = verifyEnvelope(responseJson, trustedPublicKeyPem, LICENSE_FORMAT);
-        JsonObject claims = signed.getAsJsonObject("license");
-        if (claims == null || !claims.get("ProductId").getAsJsonPrimitive().isNumber()
-                || claims.get("ProductId").getAsBigDecimal().intValueExact() != productId
-                || !claims.get("Key").getAsJsonPrimitive().isString()
-                || !claims.get("Key").getAsString().equalsIgnoreCase(licenseKey)) {
-            throw new SignatureException("The signed license claims do not match the request.");
-        }
+        JsonObject claims = verifySavedLicense(responseJson, trustedPublicKeyPem);
+        SignedLicense.checkIdentity(claims, productId, licenseKey);
         return claims;
     }
 
     /** Verifies the pinned signature and returns the claims from a saved license response. */
     public static JsonObject verifySavedLicense(String responseJson, String trustedPublicKey)
             throws GeneralSecurityException, java.nio.charset.CharacterCodingException {
-        JsonObject claims = verifyEnvelope(responseJson, trustedPublicKey, LICENSE_FORMAT).getAsJsonObject("license");
-        if (claims == null || !claims.get("ProductId").getAsJsonPrimitive().isNumber()
-                || !claims.get("Key").getAsJsonPrimitive().isString()) {
-            throw new SignatureException("The signed license claims are invalid.");
+        PublicKey key = readPublicKey(trustedPublicKey);
+        JsonObject signed = SignedLicense.verifyMlDsa(responseJson, key);
+        String keyId = hex(MessageDigest.getInstance("SHA-256").digest(key.getEncoded()));
+        if (!LICENSE_FORMAT.equals(SignedLicense.requireString(signed.get("format")))
+                || !ALGORITHM.equals(SignedLicense.requireString(signed.get("algorithm")))
+                || !keyId.equals(SignedLicense.requireString(signed.get("keyId")))) {
+            throw new SignatureException("The signed ML-DSA format or key identifier is invalid.");
         }
-        claims.get("ProductId").getAsBigDecimal().intValueExact();
+
+        JsonElement license = signed.get("license");
+        if (license == null || !license.isJsonObject()) {
+            throw new SignatureException("Missing or invalid signed license.");
+        }
+        JsonObject claims = license.getAsJsonObject();
+        SignedLicense.requireInt(claims.get("ProductId"));
+        SignedLicense.requireString(claims.get("Key"));
         return claims;
     }
 
-    static JsonObject verifyEnvelope(String responseJson, String trustedPublicKeyPem, String expectedFormat)
-            throws GeneralSecurityException, java.nio.charset.CharacterCodingException {
-        JsonObject response = JsonParser.parseString(responseJson).getAsJsonObject();
-        if (response.get("result").getAsInt() != 0 || !response.has("signedPayload") || !response.has("signature")) {
-            throw new SignatureException("The response does not contain an ML-DSA license.");
-        }
-
-        Base64.Decoder base64 = Base64.getDecoder();
-        byte[] payload = base64.decode(response.get("signedPayload").getAsString());
-        byte[] signature = base64.decode(response.get("signature").getAsString());
-        PublicKey key = readPublicKey(trustedPublicKeyPem);
-        Signature verifier = Signature.getInstance(ALGORITHM);
-        verifier.initVerify(key);
-        verifier.update(payload);
-        if (!verifier.verify(signature)) {
-            throw new SignatureException("The ML-DSA signature is invalid.");
-        }
-
-        String json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
-        JsonObject signed = JsonParser.parseString(json).getAsJsonObject();
-        String keyId = hex(MessageDigest.getInstance("SHA-256").digest(key.getEncoded()));
-        if (!expectedFormat.equals(signed.get("format").getAsString())
-                || !ALGORITHM.equals(signed.get("algorithm").getAsString())
-                || !keyId.equals(signed.get("keyId").getAsString())) {
-            throw new SignatureException("The signed ML-DSA format or key identifier is invalid.");
-        }
-        return signed;
-    }
-
     static PublicKey readPublicKey(String trustedPublicKeyPem) throws GeneralSecurityException {
-        Base64.Decoder base64 = Base64.getDecoder();
+        if (trustedPublicKeyPem == null) {
+            throw new SignatureException("An ML-DSA-44 public key is required.");
+        }
         String pem = trustedPublicKeyPem.trim();
         String start = "-----BEGIN PUBLIC KEY-----";
         String end = "-----END PUBLIC KEY-----";
@@ -124,7 +101,7 @@ public final class LicenseServerMlDsa {
             }
             pem = pem.substring(start.length(), pem.length() - end.length()).replaceAll("\\s", "");
         }
-        byte[] spki = base64.decode(pem);
+        byte[] spki = Base64.getDecoder().decode(pem);
         return KeyFactory.getInstance(ALGORITHM).generatePublic(new X509EncodedKeySpec(spki));
     }
 

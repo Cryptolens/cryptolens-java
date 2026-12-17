@@ -1,15 +1,11 @@
 package io.cryptolens.methods;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import io.cryptolens.internal.SignedLicense;
 import io.cryptolens.legacy.HttpsURLConnectionRequestHandler;
 import io.cryptolens.legacy.Shared;
-import io.cryptolens.models.LicenseKey;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.SignatureException;
-import java.util.Base64;
+import java.security.PublicKey;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -58,11 +54,12 @@ public final class ConfiguredKey {
         parameters.put("token", token);
         parameters.put("ProductId", Integer.toString(productId));
         parameters.put("Key", licenseKey);
+        PublicKey rsaKey = null;
         if (algorithm == Algorithm.ML_DSA_44) {
             LicenseServerMlDsa.readPublicKey(publicKey);
             parameters.put("LicenseFormat", LicenseServerMlDsa.LICENSE_FORMAT);
         } else {
-            Shared.readRsaPublicKey(publicKey);
+            rsaKey = Shared.readRsaPublicKey(publicKey);
             parameters.put("Sign", "true");
             parameters.put("SignMethod", "1");
             parameters.put("ModelVersion", "3");
@@ -73,22 +70,8 @@ public final class ConfiguredKey {
             return LicenseServerMlDsa.verify(response, publicKey, productId, licenseKey);
         }
 
-        JsonObject envelope = JsonParser.parseString(response).getAsJsonObject();
-        JsonElement status = envelope.has("result") ? envelope.get("result") : envelope.get("Result");
-        JsonElement payload = envelope.has("licenseKey") ? envelope.get("licenseKey") : envelope.get("LicenseKey");
-        JsonElement signature = envelope.has("signature") ? envelope.get("signature") : envelope.get("Signature");
-        if (status == null || !status.isJsonPrimitive() || status.getAsInt() != 0
-                || payload == null || !payload.isJsonPrimitive()
-                || signature == null || !signature.isJsonPrimitive()) {
-            throw new SignatureException("The response does not contain a signed RSA license.");
-        }
-
-        LicenseKey verified = LicenseKey.LoadFromString(publicKey, response);
-        if (verified == null || verified.ProductId != productId
-                || licenseKey == null || !licenseKey.equalsIgnoreCase(verified.Key)) {
-            throw new SignatureException("The signed RSA license is invalid or does not match the request.");
-        }
-        return JsonParser.parseString(new String(Base64.getDecoder().decode(payload.getAsString()), StandardCharsets.UTF_8))
-                .getAsJsonObject();
+        JsonObject claims = SignedLicense.verifyRsa(response, rsaKey, true);
+        SignedLicense.checkIdentity(claims, productId, licenseKey);
+        return claims;
     }
 }

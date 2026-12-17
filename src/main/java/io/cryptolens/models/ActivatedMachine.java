@@ -11,5 +11,6 @@ public class ActivatedMachine {
     public long Time;
 
     public String FriendlyName;
+    /** Expiration of a floating lease in Unix seconds. A missing expiration cannot establish an active lease. */
     public long FloatingExpires;
 }

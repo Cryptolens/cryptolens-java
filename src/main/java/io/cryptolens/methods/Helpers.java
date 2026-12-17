@@ -47,17 +47,11 @@ public class Helpers {
     }
 
     /**
-     * This method uses a special OS command to find the UUID of the device. In comparison
-     * to the default method, GetMachineCode, this method does not depend on slf4j to compute
-     * the device fingerprint, assuming that v=2. If v=2, the result of this method should be
-     * the same as in the .NET SDK and Python on Windows.
-     * <p>
-     *     <strong>Note</strong>: If it is not possible to retrieve the UUID, this method will return null.
-     *     Please keep this in mind and check for the null case.
-     * </p>
-     * @param v If set to 2, this method will use the UUID of the device instead of depending
-     *          on slf4j. Note, it currently only supports Windows. You can read more
-     *          here: https://help.cryptolens.io/faq/index#java.
+     * Returns the machine code for the requested version. Existing installations should
+     * keep the same version to avoid changing the identifier of an activated device.
+     * @param v 1 for the original OSHI-based code, 2 for the Windows UUID, or 3 for
+     *          Windows, macOS and Linux without OSHI.
+     * @return Version 3 returns null if a machine identifier is unavailable.
      */
     public static String GetMachineCode(int v) {
 
@@ -135,7 +129,7 @@ public class Helpers {
                 seed = getLinuxMachineSeed();
 
             } else {
-                return "This OS is not supported yet.";
+                return null;
             }
 
             if (seed == null) {
@@ -178,9 +172,7 @@ public class Helpers {
     /**
      * Check if the device is registered with the license key.
      * @param license The license key object.
-     * @param v If set to 2, this method will use the UUID of the device instead of depending
-     *          on slf4j. Note, it currently only supports Windows. You can read more
-     *          here: https://help.cryptolens.io/faq/index#java.
+     * @param v The same machine code version used for activation. See {@link #GetMachineCode(int)}.
      * @return True if the license is registered with this machine and False otherwise.
      */
     public static boolean IsOnRightMachine(LicenseKey license, int v) {
@@ -192,9 +184,7 @@ public class Helpers {
      * @param license The license key object.
      * @param isFloatingLicense If this is a floating license, this parameter has to be set to true.
      *                          You can enable floating licenses by setting @see ActivateModel.FloatingTimeInterval.
-     * @param v If set to 2, this method will use the UUID of the device instead of depending
-     *          on slf4j. Note, it currently only supports Windows. You can read more
-     *          here: https://help.cryptolens.io/faq/index#java.
+     * @param v The same machine code version used for activation. See {@link #GetMachineCode(int)}.
      * @return True if the license is registered with this machine and False otherwise.
      */
     public static boolean IsOnRightMachine(LicenseKey license, int v, boolean isFloatingLicense) {
@@ -220,9 +210,7 @@ public class Helpers {
     /**
      * Check if the device is registered with the license key.
      * @param license The license key object.
-     * @param v If set to 2, this method will use the UUID of the device instead of depending
-     *          on slf4j. Note, it currently only supports Windows. You can read more
-     *          here: https://help.cryptolens.io/faq/index#java.
+     * @param v The same machine code version used for activation. See {@link #GetMachineCode(int)}.
      * @param isFloatingLicense If this is a floating license, this parameter has to be set to true.
      *                          You can enable floating licenses by setting @see ActivateModel.FloatingTimeInterval.
      * @param allowOverdraft If floating licensing is enabled with overdraft, this parameter should be set to true.
@@ -274,31 +262,27 @@ public class Helpers {
      * @param allowOverdraft If floating licensing is enabled with overdraft, this parameter should be set to true.
      *                       You can enable overdraft by setting ActivateModel.MaxOverdraft" to a value greater than 0.
      *
-     * @return True if the license is registered with this machine and False otherwise.
+     * @return True for a matching device or a floating lease that has not expired.
      */
     public static boolean IsOnRightMachine(LicenseKey license, String machineCode, boolean isFloatingLicense, boolean allowOverdraft) {
-
-        String current_mid = machineCode;
-
-        if (license == null || license.ActivatedMachines == null){
+        if (license == null || license.ActivatedMachines == null || machineCode == null || machineCode.isEmpty()) {
             return false;
         }
 
-        if(isFloatingLicense) {
-            for (ActivatedMachine machine : license.ActivatedMachines) {
-                if((machine.Mid.length() >= 9 && machine.Mid.substring(9).equals(current_mid) ||
-                        allowOverdraft && machine.Mid.length() >= 19 && machine.Mid.substring(19).equals(current_mid))) {
-                    return true;
-                }
+        String expected = isFloatingLicense ? "floating:" + machineCode : machineCode;
+        String overdraft = isFloatingLicense && allowOverdraft ? "floating-overdraft:" + machineCode : null;
+        long now = System.currentTimeMillis() / 1000L;
+        for (ActivatedMachine machine : license.ActivatedMachines) {
+            if (machine == null || machine.Mid == null) {
+                continue;
             }
-        } else {
-
-            for (ActivatedMachine machine : license.ActivatedMachines) {
-                if(machine.Mid.equals(current_mid))
-                    return true;
+            if (isFloatingLicense && machine.FloatingExpires <= now) {
+                continue;
+            }
+            if (machine.Mid.equals(expected) || machine.Mid.equals(overdraft)) {
+                return true;
             }
         }
-
         return false;
     }
 

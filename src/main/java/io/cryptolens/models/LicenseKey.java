@@ -3,14 +3,13 @@ package io.cryptolens.models;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import io.cryptolens.internal.ActivateResult;
+import com.google.gson.annotations.SerializedName;
+import io.cryptolens.internal.SignedLicense;
 import io.cryptolens.legacy.Shared;
 import io.cryptolens.methods.Helpers;
 import io.cryptolens.methods.LicenseServerMlDsa;
 
-import java.nio.charset.StandardCharsets;
-import java.security.Signature;
-import java.util.Base64;
+import java.security.GeneralSecurityException;
 import java.util.List;
 
 /**
@@ -18,6 +17,7 @@ import java.util.List;
  */
 public class LicenseKey {
     public int ProductId;
+    @SerializedName(value = "Id", alternate = {"ID"})
     public long Id;
     public String Key;
     public long Created;
@@ -80,73 +80,37 @@ public class LicenseKey {
      * @return A new license key object or null (if an error has occurred).
      */
     public static LicenseKey LoadFromString(String publicKey, String licenseString, int signatureExpirationInterval) {
-        if (publicKey != null && !Shared.isRsaXmlPublicKey(publicKey)) {
-            try {
-                JsonObject claims = LicenseServerMlDsa.verifySavedLicense(licenseString, publicKey);
-                if (!claims.get("Block").getAsJsonPrimitive().isBoolean()
-                        || !claims.get("Expires").getAsJsonPrimitive().isNumber()) {
+        boolean mlDsa = publicKey != null && !Shared.isRsaXmlPublicKey(publicKey);
+        try {
+            JsonObject claims = mlDsa
+                    ? LicenseServerMlDsa.verifySavedLicense(licenseString, publicKey)
+                    : SignedLicense.verifyRsa(licenseString, Shared.readRsaPublicKey(publicKey), false);
+            if (mlDsa) {
+                JsonElement block = claims.get("Block");
+                JsonElement expires = claims.get("Expires");
+                if (block == null || !block.isJsonPrimitive() || !block.getAsJsonPrimitive().isBoolean()
+                        || expires == null || !expires.isJsonPrimitive() || !expires.getAsJsonPrimitive().isNumber()) {
                     return null;
                 }
-                JsonElement limit = claims.get("MaxNoOfMachines");
-                if (limit != null && (!limit.isJsonPrimitive() || !limit.getAsJsonPrimitive().isNumber()
-                        || limit.getAsBigDecimal().intValueExact() < 0)) {
+                if (claims.has("MaxNoOfMachines") && SignedLicense.requireInt(claims.get("MaxNoOfMachines")) < 0) {
                     return null;
                 }
-                LicenseKey license = new Gson().fromJson(claims, LicenseKey.class);
-                if (limit == null) {
-                    // A restricted response must not default to zero (unlimited).
-                    license.MaxNoOfMachines = -1;
-                }
-                if (signatureExpirationInterval > 0 && (license.SignDate <= 0 ||
-                        license.SignDate + 86400L * signatureExpirationInterval < System.currentTimeMillis() / 1000L)) {
-                    return null;
-                }
-                license.RawResponse = licenseString;
-                return license;
-            } catch (Exception invalidLicense) {
+            }
+
+            LicenseKey license = new Gson().fromJson(claims, LicenseKey.class);
+            if (mlDsa && !claims.has("MaxNoOfMachines")) {
+                // A restricted response must not default to zero (unlimited).
+                license.MaxNoOfMachines = -1;
+            }
+            if (signatureExpirationInterval > 0 && (license.SignDate <= 0 ||
+                    license.SignDate + 86400L * signatureExpirationInterval < System.currentTimeMillis() / 1000L)) {
                 return null;
             }
-        }
-
-        ActivateResult result = null;
-        byte[] licenseKey;
-        byte[] signature;
-        try{
-            result = new Gson().fromJson(licenseString, ActivateResult.class);
-            licenseKey = Shared.defaultBase64Decoder(result.licenseKey);
-            signature = Shared.defaultBase64Decoder(result.signature);
-        } catch (Exception ex) {
-            ex.printStackTrace();
+            license.RawResponse = licenseString;
+            return license;
+        } catch (GeneralSecurityException | java.nio.charset.CharacterCodingException | RuntimeException invalidLicense) {
             return null;
         }
-
-        try {
-
-            Signature signatureVerifier = Signature.getInstance("SHA256withRSA");
-            signatureVerifier.initVerify(Shared.readRsaPublicKey(publicKey));
-            signatureVerifier.update(licenseKey);
-
-            if (!signatureVerifier.verify(signature)) {
-                System.err.println("Signature check failed");
-                return null;
-            }
-        } catch(Exception ex) {ex.printStackTrace(); return null;}
-
-        String s = new String(licenseKey, StandardCharsets.UTF_8);
-        LicenseKey license = new Gson().fromJson(s, LicenseKey.class);
-        license.RawResponse = licenseString;
-
-        if(signatureExpirationInterval > 0) {
-            long unixTime = System.currentTimeMillis() / 1000L;
-
-            if(license.SignDate + 0x15180*signatureExpirationInterval < unixTime) {
-                // the license file has expired.
-                System.err.println("The license file has expired.");
-                return  null;
-            }
-        }
-
-        return license;
     }
 
     /**
