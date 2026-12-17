@@ -21,8 +21,6 @@ You can use the same code for RSA and ML-DSA-44. `Key.Activate` selects the sign
 * **RSA** — Copy the XML public key from the [Quick Start guide](https://app.cryptolens.io/docs/api/v3/QuickStart#api-keys).
 * **ML-DSA-44** — Copy the one-line **ML-DSA Publisher Public Key** from [Account Security](https://app.cryptolens.io/Security#license-signing-keys) under **License Signing Keys**. The SDK also accepts PEM. Use JDK 24 or later, or a JCA provider that supports ML-DSA-44.
 
-Use your product ID and license key from the product page. You can find an access token with the Activate permission in the [Quick Start guide](https://app.cryptolens.io/docs/api/v3/QuickStart#api-keys).
-
 ```java
 import io.cryptolens.methods.*;
 import io.cryptolens.models.*;
@@ -53,9 +51,19 @@ public class Main {
 }
 ```
 
+To use this example with your product, replace the first four values.
+
+* `publicKey` — Your RSA or ML-DSA-44 public key.
+* `token` — An access token with the **Activate** permission. You can find it under **API Keys** in the [Quick Start guide](https://app.cryptolens.io/docs/api/v3/QuickStart#api-keys).
+* `productId` — The ID of your product, shown on the product page.
+* `key` — The license key you want to verify. For testing, use a key from the product page.
+* `machineCode` — A unique identifier that the SDK generates for the device.
+
 For new Windows, macOS and Linux integrations, use `Helpers.GetMachineCode(3)`. Version 2 is Windows-only. For existing installations, keep the version used for activation when it is supported on that platform. Changing it can make an existing device appear to be a new one.
 
-This example assumes that you use [node-locking](https://help.cryptolens.io/licensing-models/node-locked) and check the expiration date. If you don't use node-locking, you can leave out the `Helpers.IsOnRightMachine` check. See the [key verification tutorial](https://help.cryptolens.io/examples/key-verification) for more details.
+> **Note** — This example assumes that [node-locking](https://help.cryptolens.io/licensing-models/node-locked) is enabled. If **Maximum Number of Machines** is set to `0`, `Key.Activate` does not register the device. For an unregistered device, `Helpers.IsOnRightMachine` returns `false` even if the license is valid. If you don't use node-locking, remove `|| !Helpers.IsOnRightMachine(license, machineCode)` from the `if` statement.
+
+See the [key verification tutorial](https://help.cryptolens.io/examples/key-verification) for more details.
 
 To retrieve a license without activating a machine, use an access token with the GetKey permission.
 
