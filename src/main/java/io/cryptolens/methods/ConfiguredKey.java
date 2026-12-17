@@ -84,7 +84,8 @@ public final class ConfiguredKey {
         }
 
         LicenseKey verified = LicenseKey.LoadFromString(publicKey, response);
-        if (verified == null || verified.ProductId != productId || !licenseKey.equals(verified.Key)) {
+        if (verified == null || verified.ProductId != productId
+                || licenseKey == null || !licenseKey.equalsIgnoreCase(verified.Key)) {
             throw new SignatureException("The signed RSA license is invalid or does not match the request.");
         }
         return JsonParser.parseString(new String(Base64.getDecoder().decode(payload.getAsString()), StandardCharsets.UTF_8))

@@ -56,7 +56,7 @@ public final class LicenseServerMlDsa {
     }
 
     /**
-     * Verifies the response against a trusted SubjectPublicKeyInfo public key in PEM format.
+     * Verifies the response against a trusted ML-DSA-44 public key in one-line Base64 or PEM format.
      * Callers must also apply their machine, expiry and lease rules to the returned claims.
      */
     public static JsonObject verify(String responseJson, String trustedPublicKeyPem, int productId, String licenseKey)
@@ -66,7 +66,7 @@ public final class LicenseServerMlDsa {
         if (claims == null || !claims.get("ProductId").getAsJsonPrimitive().isNumber()
                 || claims.get("ProductId").getAsBigDecimal().intValueExact() != productId
                 || !claims.get("Key").getAsJsonPrimitive().isString()
-                || !claims.get("Key").getAsString().equals(licenseKey)) {
+                || !claims.get("Key").getAsString().equalsIgnoreCase(licenseKey)) {
             throw new SignatureException("The signed license claims do not match the request.");
         }
         return claims;

@@ -1,5 +1,6 @@
 package io.cryptolens;
 
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpServer;
 import io.cryptolens.methods.ConfiguredKey;
@@ -21,6 +22,7 @@ import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.Signature;
+import java.security.SignatureException;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Base64;
 import java.util.Scanner;
@@ -34,6 +36,7 @@ import static org.junit.Assert.assertThrows;
 public class SigningKeyEncodingTest {
     private static final int PRODUCT_ID = 7;
     private static final String LICENSE = "BOM-FIXTURE";
+    private static final String MIXED_CASE_LICENSE = "bom-Fixture";
     private static final Base64.Encoder BASE64 = Base64.getEncoder();
 
     @Test
@@ -47,20 +50,76 @@ public class SigningKeyEncodingTest {
                 + "</Exponent></RSAKeyValue>";
         String response = signedResponse(pair, "SHA256withRSA", "licenseKey", licenseClaims());
         assertLicense(LicenseKey.LoadFromString(key, response));
-        checkRequests(key, response, false);
+        checkRequests(key, response, false, 2);
     }
 
     @Test
     public void verifiesMlDsaKey() throws Exception {
-        KeyPair pair;
+        KeyPair pair = mlDsaKeyPair();
+        String key = BASE64.encodeToString(pair.getPublic().getEncoded());
+        String response = signedMlDsaResponse(pair, licenseClaims());
+
+        assertLicense(LicenseKey.LoadFromString(key, response));
+        String pem = "-----BEGIN PUBLIC KEY-----\n" + key + "\n-----END PUBLIC KEY-----";
+        assertLicense(LicenseKey.LoadFromString(pem, response));
+        Path file = Files.createTempFile("cryptolens-mldsa-", ".skm");
         try {
-            pair = KeyPairGenerator.getInstance("ML-DSA-44").generateKeyPair();
+            Files.write(file, response.getBytes(StandardCharsets.UTF_8));
+            assertEquals(LICENSE, LicenseServerMlDsa.verifyActivationFile(file, key, PRODUCT_ID, MIXED_CASE_LICENSE)
+                    .get("Key").getAsString());
+        } finally {
+            Files.deleteIfExists(file);
+        }
+        checkRequests(key, response, true, 2);
+    }
+
+    @Test
+    public void distinguishesRestrictedAndUnlimitedMlDsaLicenses() throws Exception {
+        KeyPair pair = mlDsaKeyPair();
+        String key = BASE64.encodeToString(pair.getPublic().getEncoded());
+        JsonObject claims = licenseClaims();
+        claims.remove("MaxNoOfMachines");
+        String response = signedMlDsaResponse(pair, claims);
+
+        checkRequests(key, response, true, -1);
+        LicenseKey restricted = LicenseKey.LoadFromString(key, response);
+        assertLicense(restricted);
+        assertEquals(-1, restricted.MaxNoOfMachines);
+        assertEquals(response, restricted.SaveAsString());
+        assertEquals(-1, LicenseKey.LoadFromString(key, restricted.SaveAsString()).MaxNoOfMachines);
+
+        claims.addProperty("MaxNoOfMachines", 0);
+        LicenseKey unlimited = LicenseKey.LoadFromString(key, signedMlDsaResponse(pair, claims));
+        assertLicense(unlimited);
+        assertEquals(0, unlimited.MaxNoOfMachines);
+    }
+
+    @Test
+    public void rejectsInvalidMlDsaMachineLimits() throws Exception {
+        KeyPair pair = mlDsaKeyPair();
+        String key = BASE64.encodeToString(pair.getPublic().getEncoded());
+        JsonObject claims = licenseClaims();
+        for (Number invalid : new Number[] { -1, 1.5, 2147483648L }) {
+            claims.addProperty("MaxNoOfMachines", invalid);
+            assertNull(LicenseKey.LoadFromString(key, signedMlDsaResponse(pair, claims)));
+        }
+        claims.addProperty("MaxNoOfMachines", "0");
+        assertNull(LicenseKey.LoadFromString(key, signedMlDsaResponse(pair, claims)));
+        claims.add("MaxNoOfMachines", JsonNull.INSTANCE);
+        assertNull(LicenseKey.LoadFromString(key, signedMlDsaResponse(pair, claims)));
+    }
+
+    private static KeyPair mlDsaKeyPair() throws Exception {
+        try {
+            return KeyPairGenerator.getInstance("ML-DSA-44").generateKeyPair();
         } catch (NoSuchAlgorithmException unavailable) {
             Assume.assumeNoException(unavailable);
-            return;
+            return null;
         }
+    }
+
+    private static String signedMlDsaResponse(KeyPair pair, JsonObject claims) throws Exception {
         byte[] der = pair.getPublic().getEncoded();
-        String key = BASE64.encodeToString(der);
         JsonObject payload = new JsonObject();
         payload.addProperty("format", "MLDsaV1");
         payload.addProperty("algorithm", "ML-DSA-44");
@@ -69,19 +128,8 @@ public class SigningKeyEncodingTest {
             keyId.append(String.format("%02x", value & 0xff));
         }
         payload.addProperty("keyId", keyId.toString());
-        payload.add("license", licenseClaims());
-        String response = signedResponse(pair, "ML-DSA-44", "signedPayload", payload);
-
-        assertLicense(LicenseKey.LoadFromString(key, response));
-        Path file = Files.createTempFile("cryptolens-mldsa-", ".skm");
-        try {
-            Files.write(file, response.getBytes(StandardCharsets.UTF_8));
-            assertEquals(LICENSE, LicenseServerMlDsa.verifyActivationFile(file, key, PRODUCT_ID, LICENSE)
-                    .get("Key").getAsString());
-        } finally {
-            Files.deleteIfExists(file);
-        }
-        checkRequests(key, response, true);
+        payload.add("license", claims);
+        return signedResponse(pair, "ML-DSA-44", "signedPayload", payload);
     }
 
     @Test
@@ -117,7 +165,8 @@ public class SigningKeyEncodingTest {
         }
     }
 
-    private static void checkRequests(String publicKey, String response, boolean mlDsa) throws Exception {
+    private static void checkRequests(String publicKey, String response, boolean mlDsa, int expectedLimit)
+            throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         for (String action : new String[] {"activate", "getkey", "Activate", "GetKey"}) {
             server.createContext("/api/key/" + action, exchange -> {
@@ -138,17 +187,30 @@ public class SigningKeyEncodingTest {
         server.start();
         try {
             String url = "http://127.0.0.1:" + server.getAddress().getPort();
-            ActivateModel activate = new ActivateModel(PRODUCT_ID, LICENSE, "device");
+            ActivateModel activate = new ActivateModel(PRODUCT_ID, MIXED_CASE_LICENSE, "device");
             activate.LicenseServerUrl = url;
-            GetKeyModel getKey = new GetKeyModel(PRODUCT_ID, LICENSE);
+            GetKeyModel getKey = new GetKeyModel(PRODUCT_ID, MIXED_CASE_LICENSE);
             getKey.LicenseServerUrl = url;
-            assertLicense(Key.Activate("fixture", publicKey, activate));
-            assertLicense(Key.GetKey("fixture", publicKey, getKey));
+            LicenseKey activated = Key.Activate("fixture", publicKey, activate);
+            LicenseKey retrieved = Key.GetKey("fixture", publicKey, getKey);
+            assertLicense(activated);
+            assertLicense(retrieved);
+            assertEquals(expectedLimit, activated.MaxNoOfMachines);
+            assertEquals(expectedLimit, retrieved.MaxNoOfMachines);
+            if (mlDsa) {
+                activate.Key = "DIFFERENT";
+                getKey.ProductId = PRODUCT_ID + 1;
+                assertNull(Key.Activate("fixture", publicKey, activate));
+                assertNull(Key.GetKey("fixture", publicKey, getKey));
+            }
 
             ConfiguredKey configured = new ConfiguredKey(publicKey,
                     mlDsa ? ConfiguredKey.Algorithm.ML_DSA_44 : ConfiguredKey.Algorithm.RSA, url);
-            assertEquals(LICENSE, configured.activate("fixture", PRODUCT_ID, LICENSE, "device").get("Key").getAsString());
-            assertEquals(LICENSE, configured.getKey("fixture", PRODUCT_ID, LICENSE).get("Key").getAsString());
+            assertEquals(LICENSE, configured.activate("fixture", PRODUCT_ID, MIXED_CASE_LICENSE, "device")
+                    .get("Key").getAsString());
+            assertEquals(LICENSE, configured.getKey("fixture", PRODUCT_ID, MIXED_CASE_LICENSE).get("Key").getAsString());
+            assertThrows(SignatureException.class, () -> configured.getKey("fixture", PRODUCT_ID, "DIFFERENT"));
+            assertThrows(SignatureException.class, () -> configured.getKey("fixture", PRODUCT_ID + 1, LICENSE));
         } finally {
             server.stop(0);
         }
